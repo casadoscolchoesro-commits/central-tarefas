@@ -15,6 +15,8 @@ const KIND_LABELS: Record<string, string> = {
   preco_custo: "Preço de Produto",
   cadastro: "Cadastro de produto",
   prazo_encomenda: "Prazo de encomenda",
+  compra: "Compra de produto/peça",
+  desconto_fabricante: "Desconto do fabricante",
 };
 
 function asOne<T>(value: T | T[] | null | undefined): T | null {
@@ -38,7 +40,8 @@ async function PurchasingRequestPage({
       `id, request_number, kind, product_description, measure, brand, color_number, color_description, notes, status,
        response_cash_value, response_12x_value, response_18x_value, response_notes, created_at, completed_at,
        reference_number, supplier, expected_date, has_purchase_order, purchase_order_number, has_sale, sale_salesperson_name,
-       viewed_at, task_id,
+       viewed_at, task_id, origin, requester_name, sac_case_id, supplier_order_number, expected_arrival, arrived_at,
+       discount_supplier, discount_value, discount_percent, discount_target_order, discount_applied_order, discount_applied_value,
        requested_by, requester:profiles!requested_by(full_name),
        branch_id, branch:branches(name),
        completed_by, completer:profiles!completed_by(full_name)`
@@ -61,7 +64,9 @@ async function PurchasingRequestPage({
     .eq("request_id", request.id)
     .order("position");
   const itens = (itensData ?? []) as PurchasingItem[];
-  const varios = itens.length > 0;
+  // itens: preço com vários produtos (responde produto a produto) ou pedidos do SAC (compra, prazo)
+  const varios = itens.length > 0 && request.kind !== "prazo_encomenda";
+  const peloHub = request.kind === "compra" || request.kind === "desconto_fabricante";
   const requester = asOne(request.requester);
   const branch = asOne(request.branch);
   const completer = asOne(request.completer);
@@ -168,7 +173,10 @@ async function PurchasingRequestPage({
           )}
           <div>
             <dt className="text-xs font-medium text-(--color-graphite-500)">Solicitado por</dt>
-            <dd className="text-sm text-(--color-graphite-900)">{requester?.full_name ?? "—"}</dd>
+            <dd className="text-sm text-(--color-graphite-900)">
+              {requester?.full_name ?? request.requester_name ?? "—"}
+              {request.origin === "sac" && <span className="ml-1 text-xs text-(--color-red-600)">(SAC)</span>}
+            </dd>
           </div>
           <div>
             <dt className="text-xs font-medium text-(--color-graphite-500)">Filial</dt>
@@ -192,7 +200,7 @@ async function PurchasingRequestPage({
       {varios && (
         <PurchasingItemsPanel
           items={itens}
-          canRespond={Boolean(canRespond || isAdminOrGerencia)}
+          canRespond={Boolean(canRespond || isAdminOrGerencia) && request.kind === "preco_custo"}
           requestOpen={request.status === "pendente"}
         />
       )}
@@ -276,7 +284,43 @@ async function PurchasingRequestPage({
         </section>
       )}
 
-      {request.status === "pendente" && !varios && (canRespond || isAdminOrGerencia) && (
+      {peloHub && (
+        <section className="rounded-lg border border-(--color-gray-200) bg-white p-5 text-sm text-(--color-graphite-700)">
+          {request.kind === "desconto_fabricante" ? (
+            <p>
+              Fabricante <b>{request.discount_supplier}</b> ·{" "}
+              {request.discount_value
+                ? Number(request.discount_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+                : `${Number(request.discount_percent)}%`}{" "}
+              · abater em <b>{request.discount_target_order}</b>
+              {request.discount_applied_order && (
+                <>
+                  {" "}
+                  · abatido no pedido <b>{request.discount_applied_order}</b> (
+                  {Number(request.discount_applied_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })})
+                </>
+              )}
+            </p>
+          ) : (
+            request.supplier_order_number && (
+              <p>
+                Compra feita: pedido <b>{request.supplier_order_number}</b>
+                {request.expected_arrival &&
+                  ` · previsão de chegada ${new Date(request.expected_arrival + "T00:00:00").toLocaleDateString("pt-BR")}`}
+                {request.arrived_at && " · chegou"}
+              </p>
+            )
+          )}
+          {request.status === "pendente" && (
+            <p className="mt-2 text-(--color-graphite-500)">
+              Pedido do SAC. O Compras responde no WG Hub → <a className="text-(--color-red-600) underline" href="/#/cmp_quadro">Solicitações ao Compras</a>{" "}
+              (quadro com as etapas: compra feita, chegada, desconto abatido).
+            </p>
+          )}
+        </section>
+      )}
+
+      {request.status === "pendente" && !varios && !peloHub && (canRespond || isAdminOrGerencia) && (
         <RespondPurchasingRequestForm requestId={request.id} kind={request.kind} />
       )}
 

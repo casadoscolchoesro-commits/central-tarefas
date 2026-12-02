@@ -11,6 +11,8 @@ const KIND_LABELS: Record<string, string> = {
   preco_custo: "Preço de Produto",
   cadastro: "Cadastro de produto",
   prazo_encomenda: "Prazo de encomenda",
+  compra: "Compra de produto/peça",
+  desconto_fabricante: "Desconto do fabricante",
 };
 
 async function PurchasingRequestsListPage() {
