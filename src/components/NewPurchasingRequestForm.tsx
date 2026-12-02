@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/navegacao";
 import { createClient } from "@/lib/supabase/client";
 
@@ -20,9 +20,55 @@ const KIND_HELP: Record<Kind, string> = {
     "Pra consultar o prazo de um produto encomendado numa venda, que o cliente está aguardando. O Compras responde com a data prevista.",
 };
 
+type ExtraItem = {
+  key: string;
+  product_description: string;
+  measure: string;
+  brand: string;
+  color_number: string;
+  color_description: string;
+  quantity: string;
+};
+
+const novoExtra = (): ExtraItem => ({
+  key: Math.random().toString(36).slice(2),
+  product_description: "",
+  measure: "",
+  brand: "",
+  color_number: "",
+  color_description: "",
+  quantity: "1",
+});
+
 export function NewPurchasingRequestForm() {
   const router = useRouter();
   const [kind, setKind] = useState<Kind>("preco_custo");
+  // tipos que a função da pessoa pode pedir (Configurações → Solicitações ao Compras)
+  const [allowedKinds, setAllowedKinds] = useState<Kind[] | null>(null);
+  // Preço de Produto: outros produtos na mesma solicitação
+  const [extras, setExtras] = useState<ExtraItem[]>([]);
+  const [quantity1, setQuantity1] = useState("1");
+
+  useEffect(() => {
+    let vivo = true;
+    createClient()
+      .rpc("my_purchasing_kinds")
+      .then(({ data, error }) => {
+        if (!vivo) return;
+        const lista = (error || !Array.isArray(data) ? ["preco_custo", "cadastro", "prazo_encomenda"] : data).filter(
+          (k: string): k is Kind => KIND_OPTIONS.some((o) => o.value === k)
+        );
+        setAllowedKinds(lista);
+        if (lista.length && !lista.includes("preco_custo")) setKind(lista[0]);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
+  function setExtra(key: string, campo: keyof ExtraItem, valor: string) {
+    setExtras((prev) => prev.map((x) => (x.key === key ? { ...x, [campo]: valor } : x)));
+  }
   const [productDescription, setProductDescription] = useState("");
   const [measure, setMeasure] = useState("");
   const [brand, setBrand] = useState("");
@@ -64,21 +110,60 @@ export function NewPurchasingRequestForm() {
         return;
       }
     }
-    // Trava imediata (não depende do React re-renderizar): impede qualquer
-    // clique repetido de passar enquanto a primeira solicitação ainda está
-    // sendo enviada ou a página ainda está trocando.
+    const multi = kind === "preco_custo" && extras.length > 0;
+    if (multi) {
+      const falta = extras.findIndex(
+        (x) =>
+          !x.product_description.trim() || !x.measure.trim() || !x.brand.trim() || !x.color_number.trim() || !x.color_description.trim()
+      );
+      if (falta >= 0) {
+        setError(`Produto ${falta + 2}: preencha descrição, medida, marca, nº e descrição da cor (ou tire este produto).`);
+        return;
+      }
+    }
+    const qtd = (v: string) => {
+      const n = Number(String(v).replace(",", "."));
+      return n > 0 ? n : 1;
+    };
+    // Trava imediata contra clique repetido
     if (submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
     const supabase = createClient();
-    const { data, error: rpcError } = await supabase.rpc("create_purchasing_request", {
+    const notasComQtd =
+      kind === "preco_custo" && !multi && qtd(quantity1) !== 1
+        ? `Quantidade: ${qtd(quantity1)}. ${notes.trim()}`
+        : notes.trim();
+    const { data, error: rpcError } = multi
+      ? await supabase.rpc("create_purchasing_request_multi", {
+          p_items: [
+            {
+              product_description: productDescription.trim(),
+              measure: measure.trim(),
+              brand: brand.trim(),
+              color_number: colorNumber.trim(),
+              color_description: colorDescription.trim(),
+              quantity: qtd(quantity1),
+            },
+            ...extras.map((x) => ({
+              product_description: x.product_description.trim(),
+              measure: x.measure.trim(),
+              brand: x.brand.trim(),
+              color_number: x.color_number.trim(),
+              color_description: x.color_description.trim(),
+              quantity: qtd(x.quantity),
+            })),
+          ],
+          p_notes: notes.trim(),
+        })
+      : await supabase.rpc("create_purchasing_request", {
       p_kind: kind,
       p_product_description: productDescription.trim(),
       p_measure: measure.trim(),
       p_brand: brand.trim(),
       p_color_number: isDeadlineKind ? colorNumber.trim() || null : colorNumber.trim(),
       p_color_description: isDeadlineKind ? colorDescription.trim() || null : colorDescription.trim(),
-      p_notes: notes.trim() || null,
+      p_notes: notasComQtd || null,
       p_reference_number: isDeadlineKind && hasSale === "sim" ? referenceNumber.trim() : null,
       p_has_purchase_order: isDeadlineKind && hasPurchaseOrder === "sim",
       p_purchase_order_number: isDeadlineKind && hasPurchaseOrder === "sim" ? purchaseOrderNumber.trim() : null,
@@ -107,7 +192,7 @@ export function NewPurchasingRequestForm() {
   return (
     <div className="rounded-lg border border-(--color-gray-200) bg-white p-5">
       <div className="mb-4 flex flex-wrap gap-2">
-        {KIND_OPTIONS.map((opt) => (
+        {KIND_OPTIONS.filter((opt) => !allowedKinds || allowedKinds.includes(opt.value)).map((opt) => (
           <button
             key={opt.value}
             type="button"
@@ -127,6 +212,14 @@ export function NewPurchasingRequestForm() {
         {KIND_HELP[kind]}
       </p>
 
+      {allowedKinds && allowedKinds.length === 0 && (
+        <p className="mb-4 rounded-md bg-(--color-red-50) px-3 py-2 text-sm text-(--color-red-700)">
+          Sua função não tem permissão para pedir nada ao Compras. Fale com o administrador.
+        </p>
+      )}
+      {kind === "preco_custo" && extras.length > 0 && (
+        <p className="mb-2 text-xs font-medium text-(--color-graphite-700)">Produto 1</p>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <label className="mb-1 block text-xs font-medium text-(--color-graphite-700)">
@@ -185,6 +278,50 @@ export function NewPurchasingRequestForm() {
             className="w-full rounded-md border border-(--color-gray-200) px-3 py-2 text-sm outline-none focus:border-(--color-red-600)"
           />
         </div>
+        {kind === "preco_custo" && (
+          <div>
+            <label className="mb-1 block text-xs font-medium text-(--color-graphite-700)">Quantidade</label>
+            <input value={quantity1} onChange={(e) => setQuantity1(e.target.value)} inputMode="decimal" className="w-full rounded-md border border-(--color-gray-200) px-3 py-2 text-sm outline-none focus:border-(--color-red-600)" />
+          </div>
+        )}
+        {kind === "preco_custo" && (
+          <div className="sm:col-span-2 space-y-4">
+            {extras.map((x, n) => (
+              <div key={x.key} className="rounded-md border border-(--color-gray-200) p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-xs font-medium text-(--color-graphite-700)">Produto {n + 2}</p>
+                  <button
+                    type="button"
+                    onClick={() => setExtras((prev) => prev.filter((y) => y.key !== x.key))}
+                    className="text-xs text-(--color-graphite-500) hover:text-(--color-red-600)"
+                  >
+                    Tirar este produto
+                  </button>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <input className="sm:col-span-2 w-full rounded-md border border-(--color-gray-200) px-3 py-2 text-sm outline-none focus:border-(--color-red-600)" placeholder="Descrição do produto *" value={x.product_description} onChange={(e) => setExtra(x.key, "product_description", e.target.value)} />
+                  <input className="w-full rounded-md border border-(--color-gray-200) px-3 py-2 text-sm outline-none focus:border-(--color-red-600)" placeholder="Medida *" value={x.measure} onChange={(e) => setExtra(x.key, "measure", e.target.value)} />
+                  <input className="w-full rounded-md border border-(--color-gray-200) px-3 py-2 text-sm outline-none focus:border-(--color-red-600)" placeholder="Marca *" value={x.brand} onChange={(e) => setExtra(x.key, "brand", e.target.value)} />
+                  <input className="w-full rounded-md border border-(--color-gray-200) px-3 py-2 text-sm outline-none focus:border-(--color-red-600)" placeholder="Nº da cor *" value={x.color_number} onChange={(e) => setExtra(x.key, "color_number", e.target.value)} />
+                  <input className="w-full rounded-md border border-(--color-gray-200) px-3 py-2 text-sm outline-none focus:border-(--color-red-600)" placeholder="Descrição da cor *" value={x.color_description} onChange={(e) => setExtra(x.key, "color_description", e.target.value)} />
+                  <input className="w-full rounded-md border border-(--color-gray-200) px-3 py-2 text-sm outline-none focus:border-(--color-red-600)" placeholder="Quantidade" inputMode="decimal" value={x.quantity} onChange={(e) => setExtra(x.key, "quantity", e.target.value)} />
+                </div>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => setExtras((prev) => (prev.length >= 29 ? prev : [...prev, novoExtra()]))}
+              className="rounded-md border border-dashed border-(--color-gray-200) px-3 py-2 text-sm text-(--color-graphite-700) hover:border-(--color-red-600) hover:text-(--color-red-600)"
+            >
+              + Adicionar outro produto
+            </button>
+            {extras.length > 0 && (
+              <p className="text-xs text-(--color-graphite-500)">
+                {extras.length + 1} produtos nesta solicitação. O Compras responde cada um, e você é avisado quando todos estiverem respondidos.
+              </p>
+            )}
+          </div>
+        )}
 
         {isDeadlineKind && (
           <>
@@ -287,7 +424,7 @@ export function NewPurchasingRequestForm() {
 
       <button
         onClick={handleSubmit}
-        disabled={submitting}
+        disabled={submitting || (allowedKinds !== null && allowedKinds.length === 0)}
         className="mt-4 rounded-md bg-(--color-red-600) px-4 py-2 text-sm font-medium text-white hover:bg-(--color-red-700) disabled:opacity-60"
       >
         {submitting ? "Enviando..." : "Enviar solicitação"}

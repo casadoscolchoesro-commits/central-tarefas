@@ -9,6 +9,7 @@ import { MarkPurchasingViewedOnMount } from "@/components/MarkPurchasingViewedOn
 import { ViewedIcon } from "@/components/ViewedIcon";
 import { RealtimeListRefresher } from "@/components/RealtimeListRefresher";
 import { TaskNotesThread } from "@/components/TaskNotesThread";
+import { PurchasingItemsPanel, type PurchasingItem } from "@/components/PurchasingItemsPanel";
 
 const KIND_LABELS: Record<string, string> = {
   preco_custo: "Preço de Produto",
@@ -52,6 +53,15 @@ async function PurchasingRequestPage({
     p_department: "compras",
   });
   const isAdminOrGerencia = user.roles.includes("gerencia_geral") || user.roles.includes("administrador");
+  const { data: itensData } = await supabase
+    .from("purchasing_request_items")
+    .select(
+      "id, position, product_description, measure, brand, color_number, color_description, quantity, status, response_cash_value, response_12x_value, response_18x_value, response_notes, responded_at"
+    )
+    .eq("request_id", request.id)
+    .order("position");
+  const itens = (itensData ?? []) as PurchasingItem[];
+  const varios = itens.length > 0;
   const requester = asOne(request.requester);
   const branch = asOne(request.branch);
   const completer = asOne(request.completer);
@@ -59,6 +69,9 @@ async function PurchasingRequestPage({
   return (
     <div className="max-w-3xl space-y-6">
       <RealtimeListRefresher table="purchasing_requests" channelName={`purchasing-request-${request.id}`} filter={`id=eq.${request.id}`} />
+      {varios && (
+        <RealtimeListRefresher table="purchasing_request_items" channelName={`purchasing-items-${request.id}`} filter={`request_id=eq.${request.id}`} />
+      )}
       {user.id === request.requested_by && request.status === "concluido" && (
         <MarkPurchasingViewedOnMount requestId={request.id} />
       )}
@@ -83,13 +96,16 @@ async function PurchasingRequestPage({
       <section className="rounded-lg border border-(--color-gray-200) bg-white p-5">
         <h2 className="mb-4 text-sm font-medium text-(--color-graphite-900)">
           {KIND_LABELS[request.kind] ?? request.kind}
+          {varios && ` · ${itens.length} produtos`}
         </h2>
         <dl className="grid gap-4 sm:grid-cols-2">
+          {!varios && (
           <div>
             <dt className="text-xs font-medium text-(--color-graphite-500)">Descrição do produto</dt>
             <dd className="text-sm text-(--color-graphite-900)">{request.product_description}</dd>
           </div>
-          {request.kind === "prazo_encomenda" ? (
+          )}
+          {varios ? null : request.kind === "prazo_encomenda" ? (
             <>
               <div>
                 <dt className="text-xs font-medium text-(--color-graphite-500)">Tamanho</dt>
@@ -173,6 +189,14 @@ async function PurchasingRequestPage({
         )}
       </section>
 
+      {varios && (
+        <PurchasingItemsPanel
+          items={itens}
+          canRespond={Boolean(canRespond || isAdminOrGerencia)}
+          requestOpen={request.status === "pendente"}
+        />
+      )}
+
       {request.task_id && (
         <section className="rounded-lg border border-(--color-gray-200) bg-white p-5">
           <TaskNotesThread
@@ -184,7 +208,7 @@ async function PurchasingRequestPage({
         </section>
       )}
 
-      {request.status === "concluido" && (
+      {request.status === "concluido" && !varios && (
         <section className="rounded-lg border border-(--color-gray-200) bg-emerald-50 p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-medium text-(--color-graphite-900)">Resposta</h2>
@@ -252,7 +276,7 @@ async function PurchasingRequestPage({
         </section>
       )}
 
-      {request.status === "pendente" && (canRespond || isAdminOrGerencia) && (
+      {request.status === "pendente" && !varios && (canRespond || isAdminOrGerencia) && (
         <RespondPurchasingRequestForm requestId={request.id} kind={request.kind} />
       )}
 

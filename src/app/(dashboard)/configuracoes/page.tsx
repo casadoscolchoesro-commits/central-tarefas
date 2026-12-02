@@ -67,6 +67,12 @@ const GROUPS: { title: string; cards: Card[] }[] = [
         Icon: IconLock,
       },
       {
+        href: "/configuracoes/compras-permissoes",
+        label: "Solicitações ao Compras",
+        description: "O que cada função pode pedir ao Compras (preço, cadastro, prazo, compra, desconto).",
+        Icon: IconCheckShield,
+      },
+      {
         href: "/configuracoes/prazos",
         label: "Prazos",
         description: "Prazo padrão de cada tipo de tarefa/solicitação, incluindo Compras.",
