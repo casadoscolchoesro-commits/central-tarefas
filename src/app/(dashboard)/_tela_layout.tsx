@@ -12,6 +12,7 @@ import { DashboardNav, WgTopbar } from "@/components/DashboardNav";
 import { PurchasingResponsesButton } from "@/components/PurchasingResponsesButton";
 import { NudgeHistoryButton } from "@/components/NudgeHistoryButton";
 import { MaintenanceGate } from "@/components/MaintenanceGate";
+import { NovidadesPopup } from "@/components/NovidadesPopup";
 import { createClient } from "@/lib/supabase/server";
 import { getAppIconUrl } from "@/lib/app-settings";
 
@@ -67,6 +68,7 @@ async function DashboardLayout({
       />
       <ApprovalNotifier myRoles={user.roles} />
       <AudioUnlockListener />
+      <NovidadesPopup />
       <DashboardNav
         items={items}
         fullName={user.fullName}
