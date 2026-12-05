@@ -13,6 +13,7 @@ import { PurchasingResponsesButton } from "@/components/PurchasingResponsesButto
 import { NudgeHistoryButton } from "@/components/NudgeHistoryButton";
 import { MaintenanceGate } from "@/components/MaintenanceGate";
 import { NovidadesPopup } from "@/components/NovidadesPopup";
+import { CaixaAvisosButton } from "@/components/CaixaAvisosButton";
 import { createClient } from "@/lib/supabase/server";
 import { getAppIconUrl } from "@/lib/app-settings";
 
@@ -78,6 +79,7 @@ async function DashboardLayout({
       />
       <div className="wg-main">
         <WgTopbar>
+          <CaixaAvisosButton />
           <PurchasingResponsesButton currentUserId={user.id} />
           <NudgeHistoryButton
             currentUserId={user.id}
